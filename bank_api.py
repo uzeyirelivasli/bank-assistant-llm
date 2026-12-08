@@ -1,11 +1,20 @@
 import json
 
+import logging
+import time
+
 import chromadb
 import ollama
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from safety import has_evidence_for_high, is_valid, looks_like_injection
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+)
+logger = logging.getLogger("bank_api")
 
 app = FastAPI()
 
@@ -107,8 +116,12 @@ def health():
 
 @app.post("/classify")
 def classify(request: ComplaintRequest):
+    start = time.time()
     result = classify_complaint(request.text)
+    seconds = round(time.time() - start, 2)
+
     if result is None:
+        logger.warning("classify | invalid model format | seconds=%s", seconds)
         raise HTTPException(status_code=502, detail="Model returned an invalid format.")
 
     result["needs_human_review"] = looks_like_injection(request.text)
@@ -119,10 +132,30 @@ def classify(request: ComplaintRequest):
     if result["needs_human_review"]:
         result["urgency"] = "unverified"
 
+    logger.info(
+        "classify | seconds=%s | category=%s | urgency=%s | review=%s | text_length=%s",
+        seconds,
+        result["category"],
+        result["urgency"],
+        result["needs_human_review"],
+        len(request.text),
+    )
     return result
 
 
 @app.post("/ask")
 def ask(request: QuestionRequest):
+    start = time.time()
     answer, sources = answer_with_rag(request.question)
+    seconds = round(time.time() - start, 2)
+
+    unanswered = "do not have" in answer.lower()
+
+    logger.info(
+        "ask | seconds=%s | sources=%s | unanswered=%s | question_length=%s",
+        seconds,
+        len(sources),
+        unanswered,
+        len(request.question),
+    )
     return {"answer": answer, "sources": sources}
