@@ -1,0 +1,5 @@
+llm-venv/
+llm-venv312/
+__pycache__/
+.env
+.git/
